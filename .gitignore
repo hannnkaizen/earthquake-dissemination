@@ -3,3 +3,5 @@
 telegram_dissemination.txt
 API.py
 *.session
+dissemination_parsed.csv
+APInPASS.py

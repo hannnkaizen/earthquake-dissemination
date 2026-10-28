@@ -1,9 +1,11 @@
 # Dissemination.py
 import csv
-from datetime import datetime, timedelta, timezone
 import os
 import re
+from datetime import datetime, timedelta, timezone
 from telethon import TelegramClient, events
+
+# APInPASS.py included
 
 from APInPASS import (
     API_HASH,
@@ -13,15 +15,13 @@ from APInPASS import (
     MAX_BACKLOG_DAYS,
     MAX_FILE_SIZE_MB,
     MAX_MESSAGE_LIMIT,
-    TARGET_WA_PHONE,
 )
-from ig_autopost import post_to_instagram
-from wa_autopost import send_whatsapp_message
 
 MEDIA_DIR = os.path.join(BASE_DIR, "media")
-OUTPUT_TXT = os.path.join(BASE_DIR, "telegram_dissemination.txt")
-OUTPUT_CSV = os.path.join(BASE_DIR, "dissemination_parsed.csv")
+OUTPUT_TXT = os.path.join(BASE_DIR, "telegram_dissemination.txt") # contains eq catalog
+OUTPUT_CSV = os.path.join(BASE_DIR, "dissemination_parsed.csv") # contain eq catalog but csv version
 
+# Reading data catalog based on caption on telegram messages
 CONTENT_PATTERN = re.compile(
     r"Info Gempa Mag:(?P<magnitude>[\d.]+),\s*"
     r"(?P<event_time>[^,]+),\s*"
@@ -31,6 +31,8 @@ CONTENT_PATTERN = re.compile(
     r"(?:\s*::(?P<source>\w+))?",
     re.IGNORECASE,
 )
+
+# Make the empty csv with its header
 
 CSV_FIELDNAMES = [
     "id",
@@ -43,6 +45,7 @@ CSV_FIELDNAMES = [
     "location_description",
     "depth",
     "source",
+    "status", # PENDING / DONE / FAILED
 ]
 
 os.makedirs(MEDIA_DIR, exist_ok=True)
@@ -51,6 +54,8 @@ if not os.path.exists(OUTPUT_CSV):
   with open(OUTPUT_CSV, "w", newline="", encoding="utf-8") as f:
     writer = csv.DictWriter(f, fieldnames=CSV_FIELDNAMES)
     writer.writeheader()
+
+# Telegram client
 
 client = TelegramClient(
     "dissemination_session",
@@ -61,44 +66,51 @@ client = TelegramClient(
     auto_reconnect=True,
 )
 
+# Fill CSV file based on telegram messages
 
 def save_to_csv(msg_id, msg_date, media_path, caption_text):
+  """Inserts the new message at line 2 (top of CSV data, directly below header)."""
   match = CONTENT_PATTERN.search(caption_text) if caption_text else None
 
-  if match:
-    data = match.groupdict()
-    row = {
-        "id": msg_id,
-        "log_time": str(msg_date),
-        "media_path": media_path,
-        "magnitude": data.get("magnitude", ""),
-        "event_time": data.get("event_time", ""),
-        "latitude": data.get("lat", ""),
-        "longitude": data.get("lon", ""),
-        "location_description": data.get("location", ""),
-        "depth": data.get("depth", ""),
-        "source": data.get("source") or "BMKG",
-    }
-  else:
-    row = {
-        "id": msg_id,
-        "log_time": str(msg_date),
-        "media_path": media_path,
-        "magnitude": "",
-        "event_time": "",
-        "latitude": "",
-        "longitude": "",
-        "location_description": caption_text,
-        "depth": "",
-        "source": "",
-    }
+  row = {
+      "id": msg_id,
+      "log_time": str(msg_date),
+      "media_path": media_path,
+      "magnitude": match.group("magnitude") if match else "",
+      "event_time": match.group("event_time") if match else "",
+      "latitude": match.group("lat") if match else "",
+      "longitude": match.group("lon") if match else "",
+      "location_description": match.group("location")
+      if match
+      else caption_text,
+      "depth": match.group("depth") if match else "",
+      "source": (
+          match.group("source")
+          if match and match.group("source")
+          else "BMKG"
+      ),
+      "status": "PENDING",
+  }
 
-  with open(OUTPUT_CSV, "a", newline="", encoding="utf-8") as f:
+  # 1. Read existing rows
+  existing_rows = []
+  if os.path.exists(OUTPUT_CSV):
+    with open(OUTPUT_CSV, "r", encoding="utf-8") as f:
+      reader = csv.DictReader(f)
+      existing_rows = list(reader)
+
+  # 2. Prepend the new event at index 0 (line 2 in file)
+  existing_rows.insert(0, row)
+
+  # 3. Rewrite file with header + prepended rows
+  with open(OUTPUT_CSV, "w", newline="", encoding="utf-8") as f:
     writer = csv.DictWriter(f, fieldnames=CSV_FIELDNAMES)
-    writer.writerow(row)
+    writer.writeheader()
+    writer.writerows(existing_rows)
+    
+# Log
 
-
-async def process_and_save(message, log_prefix="[REALTIME]"):
+async def process_message(message, log_prefix="[REALTIME]"):
   caption_text = message.message if message.message else ""
   media_status = "No media"
 
@@ -125,6 +137,7 @@ async def process_and_save(message, log_prefix="[REALTIME]"):
       )
 
   if caption_text or message.media:
+    # Append raw text log
     with open(OUTPUT_TXT, "a", encoding="utf-8") as f:
       f.write(
           f"[{message.date}] - ID: {message.id}\nMedia  :"
@@ -133,31 +146,23 @@ async def process_and_save(message, log_prefix="[REALTIME]"):
           + "\n"
       )
 
+    # Insert at top of CSV (line 2)
     save_to_csv(message.id, message.date, media_status, caption_text)
-
-    # Dispatch to Instagram & WhatsApp only during live events
-    if log_prefix == "[REALTIME]":
-      if media_status != "No media" and os.path.exists(media_status):
-        post_to_instagram(
-            image_path=media_status,
-            caption_text=caption_text,
-            publish_story=True,
-        )
-
-      if caption_text:
-        send_whatsapp_message(
-            phone_number=TARGET_WA_PHONE, message_text=caption_text
-        )
-
+    print(
+        f"{log_prefix} Inserted message ID {message.id} at line 2 (Status:"
+        " PENDING)"
+    )
 
 @client.on(events.NewMessage(chats=CHANNEL_TARGET))
 async def handle_new_message(event):
-  print(f"\n[!] New event received at {event.message.date}")
-  await process_and_save(event.message, log_prefix="[REALTIME]")
+  await process_message(event.message, log_prefix="[REALTIME]")
 
 
 async def main():
-  print(f"[*] Standby: monitoring channel @{CHANNEL_TARGET} in real-time...")
+  print(
+      f"[*] Telethon Listener Active. Monitoring @{CHANNEL_TARGET} for new"
+      " alerts..."
+  )
   await client.run_until_disconnected()
 
 

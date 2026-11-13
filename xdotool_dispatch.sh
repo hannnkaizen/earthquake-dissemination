@@ -93,8 +93,8 @@ set_txt() {
 # ------------------------------------------------------------------------------
 # WINDOW 1: WHATSAPP WEB
 # ------------------------------------------------------------------------------
-echo -e "\n[*] [4/4] Processing Window 4 (WhatsApp Web)..."
-xdotool mousemove 1235 743 click 1 # Choose Group Chat
+echo -e "\n[*] [1/4] Processing Window 4 (WhatsApp Web)..."
+xdotool mousemove 244 202 click 1 # Choose Group Chat
 sleep 0.5
 
 set_img                             # TAG: Paste Processed Image Binary
@@ -135,7 +135,7 @@ xdotool mousemove 76 870 click 1  # "Create"
 sleep 0.5
 xdotool mousemove 119 902 click 1 # "Post"
 sleep 0.5
-xdotool mousemove 496 902 click 1 # "Select From Computer"
+xdotool mousemove 499 900 click 1 # "Select From Computer"
 sleep 1.5
 
 # Dialog GTK File Selector
@@ -167,8 +167,8 @@ sleep 1.5
 # ------------------------------------------------------------------------------
 # WINDOW 4: X (TWITTER)
 # ------------------------------------------------------------------------------
-echo -e "\n[*] [1/4] Processing Window 1 (X / Twitter)..."
-xdotool mousemove 162 486 click 1 # Click Post button
+echo -e "\n[*] [4/4] Processing Window 1 (X / Twitter)..."
+xdotool mousemove 1118 993 click 1 # Click Post button
 sleep 1.5
 
 set_txt                             # TAG: Paste Caption
